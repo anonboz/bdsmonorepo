@@ -7,6 +7,7 @@ import { getSession } from "@/lib/session";
 import { listLeaseFees } from "@/services/fee.service";
 import { listLeaseInspections } from "@/services/inspection.service";
 import { getLease } from "@/services/lease.service";
+import { listLeaseOccupants } from "@/services/occupant.service";
 import type { OrgRole } from "@repo/db";
 import { formatMoney } from "@repo/shared";
 import { buttonVariants, Card, CardContent, CardHeader, CardTitle } from "@repo/ui";
@@ -15,6 +16,7 @@ import { FeesManager } from "../../_components/fees-manager";
 import { StatusSelect } from "../../_components/status-select";
 import { InspectionManager } from "./inspection-manager";
 import { OccupancyEditor } from "./occupancy-editor";
+import { OccupantsManager } from "./occupants-manager";
 
 export const dynamic = "force-dynamic";
 
@@ -82,6 +84,7 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
   }
   const inspections = await listLeaseInspections(session, lease.id);
   const fees = await listLeaseFees(session, lease.id);
+  const occupants = await listLeaseOccupants(session, lease.id);
   const canEdit = EDIT_ROLES.includes(session.role);
   // Mirrors fee.service: owner/landlord, and only while the lease is draft/active.
   const canEditFees =
@@ -186,6 +189,14 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
           extraOccupantFee: lease.extraOccupantFee,
         }}
         tenantCount={lease.tenancies.length}
+        canEdit={canEditFees}
+      />
+
+      <OccupantsManager
+        leaseId={lease.id}
+        initialOccupants={occupants}
+        atMaximum={lease.maxOccupants != null && lease.occupantCount >= lease.maxOccupants}
+        showIdDetails={session.role === "owner" || session.role === "landlord"}
         canEdit={canEditFees}
       />
 

@@ -235,6 +235,7 @@ model Organization {
   paymentSettings     OrgPaymentSettings?
   propertyFees        PropertyFee[]
   leaseFees           LeaseFee[]
+  leaseOccupants      LeaseOccupant[]
 }
 
 /// Platform-wide catalog of tenant payment methods, managed by the admin.
@@ -431,6 +432,8 @@ model Lease {
   // Occupancy terms. Rent covers `standardOccupants` people; each occupant
   // beyond that is billed `extraOccupantFee` per month (an `extra_occupant`
   // invoice line). `occupantCount` may never exceed `maxOccupants` (null = no cap).
+  // `occupantCount` is derived, never typed in: tenancies + `occupants` rows.
+  // The landlord occupant service keeps it in step inside the same transaction.
   occupantCount     Int      @default(1) // people living in the unit under this lease
   standardOccupants Int      @default(1) // included in the rent
   maxOccupants      Int? // hard cap on occupantCount
@@ -445,10 +448,35 @@ model Lease {
   invoices     RentInvoice[]
   deposit      Deposit?
   fees         LeaseFee[]
+  occupants    LeaseOccupant[]
 
   @@index([organizationId])
   @@index([unitId])
   @@index([status])
+}
+
+/// A person living in the unit under a lease who has NO login — a profile
+/// only (a tenant with an account is a `Tenancy`). Counts toward
+/// `Lease.occupantCount`. `idNumber` / `dateOfBirth` are sensitive personal
+/// data: landlord-side only, never sent to the tenant app or put in notifications.
+model LeaseOccupant {
+  id             String    @id @default(cuid())
+  organizationId String
+  leaseId        String
+  fullName       String
+  phone          String?
+  relationship   String? // to the tenant: spouse, child, roommate, …
+  dateOfBirth    DateTime? @db.Date
+  idNumber       String? // national ID / passport number
+  note           String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lease        Lease        @relation(fields: [leaseId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([leaseId])
 }
 
 /// A tenant on a lease (supports multiple tenants per lease).

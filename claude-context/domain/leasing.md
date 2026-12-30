@@ -22,9 +22,18 @@ person per month). Rules live in `apps/landlord/services/lease.service.ts`
 (`occupancySchema`, `createLease`, `updateLeaseOccupancy`):
 
 - `standardOccupants ≤ maxOccupants` and `occupantCount ≤ maxOccupants` when a
-  cap is set (400 in the service; the same CHECK constraints in the DB).
-- `occupantCount` ≥ the number of `Tenancy` rows on the lease (409) — every
-  tenant account is an occupant; occupants without an account are just counted.
+  cap is set (400/409 in the service; the same CHECK constraints in the DB).
+- **`occupantCount` is derived, never typed in**: `Tenancy` rows (people with a
+  login) + `LeaseOccupant` rows (profiles only, no login). `createLease` sets it
+  to the tenant count; `apps/landlord/services/occupant.service.ts` re-syncs it
+  (`syncOccupantCount`) inside the transaction that adds or removes a profile,
+  and blocks an add that would pass `maxOccupants` (409). Any new code that adds
+  or removes a `Tenancy` must re-sync it the same way.
+- `updateLeaseOccupancy` changes only the terms (included, cap, fee); the cap
+  can't go below the current count (409).
+- `LeaseOccupant.idNumber` / `dateOfBirth` are sensitive: returned only to
+  owner/landlord (`listLeaseOccupants` nulls them for other staff), never sent
+  to the tenant app, never put in a notification.
 - Editable only on `draft` / `active` leases (409 otherwise), owner/landlord.
 - The charge is `extraOccupantCharge` in `@repo/shared` — the only place the
   math lives. `generateInvoice` bills it as one `extra_occupant` line; both

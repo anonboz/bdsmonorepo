@@ -35,8 +35,8 @@ export function LeaseCreateForm({ units }: { units: UnitOption[] }) {
   const [depositAmount, setDepositAmount] = useState("");
   const [rentDueDay, setRentDueDay] = useState("1");
   const [emails, setEmails] = useState<string[]>([""]);
-  // Occupancy: blank count = one per tenant, blank "included" = the count.
-  const [occupantCount, setOccupantCount] = useState("");
+  // Occupancy: one occupant per tenant (others are added as profiles on the
+  // lease page); blank "included" = that count.
   const [standardOccupants, setStandardOccupants] = useState("");
   const [maxOccupants, setMaxOccupants] = useState("");
   const [extraOccupantFee, setExtraOccupantFee] = useState("");
@@ -55,7 +55,7 @@ export function LeaseCreateForm({ units }: { units: UnitOption[] }) {
 
   // Mirrors the server defaults so the preview matches what will be saved.
   const tenantCount = Math.max(emails.filter((v) => v.trim() !== "").length, 1);
-  const occupants = occupantCount === "" ? tenantCount : Number(occupantCount);
+  const occupants = tenantCount;
   const included = standardOccupants === "" ? occupants : Number(standardOccupants);
   const feeMajor = extraOccupantFee.trim() === "" ? 0 : Number.parseFloat(extraOccupantFee);
   const extraPreview = extraOccupantCharge({
@@ -84,7 +84,7 @@ export function LeaseCreateForm({ units }: { units: UnitOption[] }) {
     }
     const tenantEmails = emails.map((v) => v.trim()).filter((v) => v !== "");
     if (maxOccupants !== "" && occupants > Number(maxOccupants)) {
-      setError(`This lease allows at most ${maxOccupants} occupants`);
+      setError(`The maximum can't be lower than the ${occupants} tenant(s) on the lease`);
       return;
     }
 
@@ -100,7 +100,6 @@ export function LeaseCreateForm({ units }: { units: UnitOption[] }) {
         depositAmount: depositCents,
         rentDueDay: Number(rentDueDay),
         tenantEmails,
-        occupantCount: occupants,
         standardOccupants: included,
         maxOccupants: maxOccupants === "" ? null : Number(maxOccupants),
         extraOccupantFee: extraFeeCents,
@@ -264,22 +263,7 @@ export function LeaseCreateForm({ units }: { units: UnitOption[] }) {
 
       <div className="space-y-1.5">
         <span className={labelCls}>Occupancy</span>
-        <div className="grid gap-4 sm:grid-cols-4">
-          <div className="space-y-1.5">
-            <label htmlFor="lease-occupants" className="text-xs text-muted-foreground">
-              Occupants
-            </label>
-            <input
-              id="lease-occupants"
-              type="number"
-              min={tenantCount}
-              step={1}
-              value={occupantCount}
-              onChange={(e) => setOccupantCount(e.target.value)}
-              placeholder={String(tenantCount)}
-              className={field}
-            />
-          </div>
+        <div className="grid gap-4 sm:grid-cols-3">
           <div className="space-y-1.5">
             <label htmlFor="lease-included" className="text-xs text-muted-foreground">
               Included in rent
@@ -328,6 +312,8 @@ export function LeaseCreateForm({ units }: { units: UnitOption[] }) {
         </div>
         <p className="text-xs text-muted-foreground">
           Rent covers the included occupants; each one beyond that pays the extra fee every month.
+          Each tenant counts as one occupant — add anyone else living there as an occupant on the
+          lease page.
           {extraPreview.amount > 0
             ? ` Now: ${extraPreview.extra} extra × ${formatMoney(extraPreview.amount / extraPreview.extra)} = ${formatMoney(extraPreview.amount)} / month.`
             : " Now: no extra-occupant charge."}

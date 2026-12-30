@@ -1,8 +1,9 @@
 "use client";
 
-// Occupancy terms on a lease: how many people live there, how many the rent
-// covers, the cap, and the monthly fee per occupant beyond the included
-// number. Read-only unless the caller may edit (owner/landlord, draft/active
+// Occupancy terms on a lease: how many people the rent covers, the cap, and
+// the monthly fee per occupant beyond the included number. The occupant count
+// itself is not typed in — it is the tenants plus the occupant profiles (see
+// occupants-manager). Read-only unless the caller may edit (owner/landlord, draft/active
 // lease — mirrors lease.service › updateLeaseOccupancy).
 
 import { extraOccupantCharge, formatMoney, parseMoneyToCents } from "@repo/shared";
@@ -34,7 +35,6 @@ export function OccupancyEditor({
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
-  const [occupantCount, setOccupantCount] = useState(String(initial.occupantCount));
   const [standardOccupants, setStandardOccupants] = useState(String(initial.standardOccupants));
   const [maxOccupants, setMaxOccupants] = useState(
     initial.maxOccupants == null ? "" : String(initial.maxOccupants),
@@ -46,7 +46,6 @@ export function OccupancyEditor({
   const charge = extraOccupantCharge(initial);
 
   function cancel() {
-    setOccupantCount(String(initial.occupantCount));
     setStandardOccupants(String(initial.standardOccupants));
     setMaxOccupants(initial.maxOccupants == null ? "" : String(initial.maxOccupants));
     setExtraOccupantFee(String(initial.extraOccupantFee / 100));
@@ -69,7 +68,6 @@ export function OccupancyEditor({
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        occupantCount: Number(occupantCount),
         standardOccupants: Number(standardOccupants),
         maxOccupants: maxOccupants === "" ? null : Number(maxOccupants),
         extraOccupantFee: feeCents,
@@ -104,6 +102,10 @@ export function OccupancyEditor({
               {initial.maxOccupants != null
                 ? ` of ${initial.maxOccupants} maximum`
                 : " (no maximum)"}
+              <span className="block text-xs text-muted-foreground">
+                {tenantCount} tenant(s) + {Math.max(initial.occupantCount - tenantCount, 0)} other
+                occupant(s)
+              </span>
             </dd>
             <dt className="text-muted-foreground">Included in rent</dt>
             <dd>{initial.standardOccupants}</dd>
@@ -118,23 +120,7 @@ export function OccupancyEditor({
           </dl>
         ) : (
           <form onSubmit={onSubmit} className="space-y-3">
-            <div className="grid gap-4 sm:grid-cols-4">
-              <div className="space-y-1.5">
-                <label htmlFor="occ-count" className={labelCls}>
-                  Occupants
-                </label>
-                <input
-                  id="occ-count"
-                  type="number"
-                  min={tenantCount}
-                  max={maxOccupants === "" ? undefined : Number(maxOccupants)}
-                  step={1}
-                  required
-                  value={occupantCount}
-                  onChange={(e) => setOccupantCount(e.target.value)}
-                  className={field}
-                />
-              </div>
+            <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
                 <label htmlFor="occ-included" className={labelCls}>
                   Included in rent
@@ -157,7 +143,7 @@ export function OccupancyEditor({
                 <input
                   id="occ-max"
                   type="number"
-                  min={1}
+                  min={initial.occupantCount}
                   step={1}
                   value={maxOccupants}
                   onChange={(e) => setMaxOccupants(e.target.value)}

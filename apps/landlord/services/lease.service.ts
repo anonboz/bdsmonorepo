@@ -26,9 +26,9 @@ const createLeaseSchema = z
     rentDueDay: z.number().int().min(1).max(28).default(1),
     tenantUserIds: z.array(z.string().min(1)).default([]),
     tenantEmails: z.array(z.string().trim().toLowerCase().pipe(z.email())).default([]),
-    // Occupancy: omitted count = one per tenant; omitted standard = the count
-    // (so nobody is "extra" unless the landlord says so).
-    occupantCount: z.number().int().optional(),
+    // Occupancy: the count is one per tenant (occupant profiles are added on
+    // the lease afterwards — occupant.service); omitted standard = the count,
+    // so nobody is "extra" unless the landlord says so.
     standardOccupants: z.number().int().optional(),
     maxOccupants: z.number().int().nullable().optional(),
     extraOccupantFee: z.number().int().optional(), // cents per extra occupant
@@ -43,12 +43,14 @@ const createLeaseSchema = z
 // `extraOccupantFee` a month (generateInvoice, via extraOccupantCharge). The
 // count can never pass `maxOccupants` (null = no cap). The DB carries the same
 // checks; this is where the caller gets a readable 400.
+//
+// `occupantCount` is never typed in: it is tenancies + occupant profiles, kept
+// in step by occupant.service. The terms below are what the landlord sets.
 
 const MAX_PEOPLE = 50;
 
 const occupancySchema = z
   .object({
-    occupantCount: z.number().int().min(1).max(MAX_PEOPLE),
     standardOccupants: z.number().int().min(1).max(MAX_PEOPLE),
     maxOccupants: z.number().int().min(1).max(MAX_PEOPLE).nullable(),
     extraOccupantFee: z.number().int().min(0), // cents
@@ -62,20 +64,13 @@ const occupancySchema = z
         message: `Included occupants can't exceed the maximum of ${v.maxOccupants}`,
       });
     }
-    if (v.occupantCount > v.maxOccupants) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["occupantCount"],
-        message: `This lease allows at most ${v.maxOccupants} occupants`,
-      });
-    }
   });
 
-/** Every tenant on the lease lives there, so they all count as occupants. */
-function assertCoversTenants(occupantCount: number, tenantCount: number) {
-  if (occupantCount < tenantCount) {
+/** The cap can't sit below the people already on the lease. */
+function assertMaxCovers(maxOccupants: number | null, occupantCount: number) {
+  if (maxOccupants != null && occupantCount > maxOccupants) {
     throw new ConflictError(
-      `This lease has ${tenantCount} tenants — the occupant count can't be lower than that`,
+      `This lease has ${occupantCount} occupants — the maximum can't be lower than that`,
     );
   }
 }
@@ -106,14 +101,13 @@ export async function createLease(session: SessionContext, raw: unknown) {
   }
   const tenantUserIds = await resolveTenantUserIds(input.tenantUserIds, input.tenantEmails);
 
-  const occupantCount = input.occupantCount ?? tenantUserIds.length;
+  const occupantCount = tenantUserIds.length; // one per tenant; no profiles yet
   const occupancy = occupancySchema.parse({
-    occupantCount,
     standardOccupants: input.standardOccupants ?? occupantCount,
     maxOccupants: input.maxOccupants ?? null,
     extraOccupantFee: input.extraOccupantFee ?? 0,
   });
-  assertCoversTenants(occupancy.occupantCount, tenantUserIds.length);
+  assertMaxCovers(occupancy.maxOccupants, occupantCount);
 
   // Multi-tenant guard: the unit must belong to the caller's org. A cross-org
   // unit is reported as "not found" so we don't leak its existence.
@@ -159,6 +153,7 @@ export async function createLease(session: SessionContext, raw: unknown) {
         depositAmount: input.depositAmount,
         rentDueDay: input.rentDueDay,
         ...occupancy,
+        occupantCount,
         tenancies: {
           create: tenantUserIds.map((userId, i) => ({ userId, isPrimary: i === 0 })),
         },
@@ -300,7 +295,8 @@ export async function setLeaseStatus(session: SessionContext, leaseId: string, r
 }
 
 // ── Change occupancy terms ───────────────────────────────────────────────────
-// People move in and out mid-lease, so the terms stay editable while the lease
+// The included number, the cap and the per-extra fee (who lives there is
+// occupant.service). They stay editable while the lease
 // is draft or active (same window as lease fees). The next invoice bills the
 // new count; issued invoices are untouched. Tenants are told in the same
 // transaction as the write.
@@ -314,7 +310,6 @@ export async function updateLeaseOccupancy(session: SessionContext, leaseId: str
     where: { id: leaseId },
     include: {
       unit: { select: { label: true, property: { select: { name: true } } } },
-      _count: { select: { tenancies: true } },
     },
   });
   // Assert ownership AFTER findUnique — the load-bearing multi-tenant check.
@@ -324,9 +319,12 @@ export async function updateLeaseOccupancy(session: SessionContext, leaseId: str
   if (!OCCUPANCY_EDITABLE.includes(lease.status)) {
     throw new ConflictError(`Occupancy can't be changed on a ${lease.status} lease`);
   }
-  assertCoversTenants(occupancy.occupantCount, lease._count.tenancies);
+  assertMaxCovers(occupancy.maxOccupants, lease.occupantCount);
 
-  const { extra, amount } = extraOccupantCharge(occupancy);
+  const { extra, amount } = extraOccupantCharge({
+    ...occupancy,
+    occupantCount: lease.occupantCount,
+  });
 
   return db.$transaction(async (tx) => {
     const updated = await tx.lease.update({ where: { id: lease.id }, data: occupancy });
@@ -334,7 +332,7 @@ export async function updateLeaseOccupancy(session: SessionContext, leaseId: str
       type: "lease_status_changed", // the tenant inbox labels this "Lease update"
       title: "Your lease's occupancy terms changed",
       body:
-        `${lease.unit.property.name} · ${lease.unit.label} — ${occupancy.occupantCount} occupant(s), ` +
+        `${lease.unit.property.name} · ${lease.unit.label} — ${lease.occupantCount} occupant(s), ` +
         `${occupancy.standardOccupants} included in the rent` +
         (extra > 0 && amount > 0 ? `; extra-occupant charge ${formatMoney(amount)}/month.` : "."),
       deepLink: `/my-leases/${lease.id}`,
