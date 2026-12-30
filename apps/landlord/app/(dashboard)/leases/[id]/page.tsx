@@ -158,7 +158,9 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
               {lease.tenancies.map((t) => (
                 <li key={t.userId} className="flex items-center justify-between gap-3">
                   <span>
-                    <span className="font-medium">{t.user.name ?? t.user.email}</span>
+                    <Link href={`/tenants/${t.userId}`} className="font-medium hover:underline">
+                      {t.user.name ?? t.user.email}
+                    </Link>
                     {t.user.name && (
                       <span className="block text-xs text-muted-foreground">{t.user.email}</span>
                     )}

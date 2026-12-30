@@ -10,6 +10,7 @@ import {
   Landmark,
   Megaphone,
   Receipt,
+  Users,
   Wrench,
 } from "lucide-react";
 import Link from "next/link";
@@ -25,6 +26,7 @@ const NAV = [
   { href: "/properties", label: "Properties", icon: Building2 },
   { href: "/listings", label: "Listings", icon: Image },
   { href: "/leases", label: "Leases", icon: FileText },
+  { href: "/tenants", label: "Tenants", icon: Users },
   { href: "/meter-readings", label: "Meter readings", icon: ClipboardList },
   { href: "/invoices", label: "Generate invoice", icon: Receipt },
   { href: "/payments", label: "Payments", icon: HandCoins },
