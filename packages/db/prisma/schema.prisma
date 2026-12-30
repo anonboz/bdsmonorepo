@@ -119,6 +119,7 @@ enum InvoiceLineKind {
   trash
   parking
   cleaning
+  extra_occupant
 }
 
 /// Flat monthly fee kinds (PropertyFee / LeaseFee). Each maps to the
@@ -427,6 +428,13 @@ model Lease {
   rentAmount     Int // monthly rent in cents (frozen at signing)
   depositAmount  Int         @default(0)
   rentDueDay     Int         @default(1) // day of month rent is due
+  // Occupancy terms. Rent covers `standardOccupants` people; each occupant
+  // beyond that is billed `extraOccupantFee` per month (an `extra_occupant`
+  // invoice line). `occupantCount` may never exceed `maxOccupants` (null = no cap).
+  occupantCount     Int      @default(1) // people living in the unit under this lease
+  standardOccupants Int      @default(1) // included in the rent
+  maxOccupants      Int? // hard cap on occupantCount
+  extraOccupantFee  Int      @default(0) // cents per extra occupant per month
   signedAt       DateTime?
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt

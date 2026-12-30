@@ -4,7 +4,7 @@
 
 import { db } from "@repo/db";
 import type { LeaseStatus } from "@repo/db";
-import { ConflictError, NotFoundError } from "@repo/shared";
+import { ConflictError, extraOccupantCharge, formatMoney, NotFoundError } from "@repo/shared";
 import { z } from "zod";
 
 import type { SessionContext } from "@/lib/session";
@@ -13,21 +13,107 @@ import { formatNotificationDate, notifyLeaseTenants, notifyUsers } from "./notif
 
 // ── Create ───────────────────────────────────────────────────────────────────
 
-const createLeaseSchema = z.object({
-  unitId: z.string().min(1),
-  startDate: z.string().datetime(),
-  endDate: z.string().datetime(),
-  rentAmount: z.number().int().min(0), // cents
-  depositAmount: z.number().int().min(0).default(0),
-  rentDueDay: z.number().int().min(1).max(28).default(1),
-  tenantUserIds: z.array(z.string().min(1)).min(1), // first = primary
-});
+// Tenants are named by user id and/or by account email (what the landlord form
+// sends — staff never see user ids). Ids come first, then emails in order; the
+// first of the combined list is the primary tenant.
+const createLeaseSchema = z
+  .object({
+    unitId: z.string().min(1),
+    startDate: z.string().datetime(),
+    endDate: z.string().datetime(),
+    rentAmount: z.number().int().min(0), // cents
+    depositAmount: z.number().int().min(0).default(0),
+    rentDueDay: z.number().int().min(1).max(28).default(1),
+    tenantUserIds: z.array(z.string().min(1)).default([]),
+    tenantEmails: z.array(z.string().trim().toLowerCase().pipe(z.email())).default([]),
+    // Occupancy: omitted count = one per tenant; omitted standard = the count
+    // (so nobody is "extra" unless the landlord says so).
+    occupantCount: z.number().int().optional(),
+    standardOccupants: z.number().int().optional(),
+    maxOccupants: z.number().int().nullable().optional(),
+    extraOccupantFee: z.number().int().optional(), // cents per extra occupant
+  })
+  .refine((v) => v.tenantUserIds.length + v.tenantEmails.length > 0, {
+    message: "Add at least one tenant",
+    path: ["tenantEmails"],
+  });
+
+// ── Occupancy terms ──────────────────────────────────────────────────────────
+// Rent covers `standardOccupants` people; each occupant beyond that is billed
+// `extraOccupantFee` a month (generateInvoice, via extraOccupantCharge). The
+// count can never pass `maxOccupants` (null = no cap). The DB carries the same
+// checks; this is where the caller gets a readable 400.
+
+const MAX_PEOPLE = 50;
+
+const occupancySchema = z
+  .object({
+    occupantCount: z.number().int().min(1).max(MAX_PEOPLE),
+    standardOccupants: z.number().int().min(1).max(MAX_PEOPLE),
+    maxOccupants: z.number().int().min(1).max(MAX_PEOPLE).nullable(),
+    extraOccupantFee: z.number().int().min(0), // cents
+  })
+  .superRefine((v, ctx) => {
+    if (v.maxOccupants == null) return;
+    if (v.standardOccupants > v.maxOccupants) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["standardOccupants"],
+        message: `Included occupants can't exceed the maximum of ${v.maxOccupants}`,
+      });
+    }
+    if (v.occupantCount > v.maxOccupants) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["occupantCount"],
+        message: `This lease allows at most ${v.maxOccupants} occupants`,
+      });
+    }
+  });
+
+/** Every tenant on the lease lives there, so they all count as occupants. */
+function assertCoversTenants(occupantCount: number, tenantCount: number) {
+  if (occupantCount < tenantCount) {
+    throw new ConflictError(
+      `This lease has ${tenantCount} tenants — the occupant count can't be lower than that`,
+    );
+  }
+}
+
+/**
+ * Resolve tenant emails to existing, active user accounts. `User` is global
+ * (not org-scoped), so this is an exact-match lookup only — never a search.
+ */
+async function resolveTenantUserIds(userIds: string[], emails: string[]): Promise<string[]> {
+  if (emails.length === 0) return [...new Set(userIds)];
+  const users = await db.user.findMany({
+    where: { email: { in: emails }, active: true },
+    select: { id: true, email: true },
+  });
+  const idByEmail = new Map(users.map((u) => [u.email, u.id]));
+  const missing = emails.filter((e) => !idByEmail.has(e));
+  if (missing.length > 0) {
+    throw new NotFoundError(`No tenant account found for ${missing.join(", ")}`);
+  }
+  const fromEmails = emails.flatMap((e) => idByEmail.get(e) ?? []);
+  return [...new Set([...userIds, ...fromEmails])];
+}
 
 export async function createLease(session: SessionContext, raw: unknown) {
   const input = createLeaseSchema.parse(raw);
   if (new Date(input.endDate) <= new Date(input.startDate)) {
     throw new Error("END_BEFORE_START");
   }
+  const tenantUserIds = await resolveTenantUserIds(input.tenantUserIds, input.tenantEmails);
+
+  const occupantCount = input.occupantCount ?? tenantUserIds.length;
+  const occupancy = occupancySchema.parse({
+    occupantCount,
+    standardOccupants: input.standardOccupants ?? occupantCount,
+    maxOccupants: input.maxOccupants ?? null,
+    extraOccupantFee: input.extraOccupantFee ?? 0,
+  });
+  assertCoversTenants(occupancy.occupantCount, tenantUserIds.length);
 
   // Multi-tenant guard: the unit must belong to the caller's org. A cross-org
   // unit is reported as "not found" so we don't leak its existence.
@@ -72,8 +158,9 @@ export async function createLease(session: SessionContext, raw: unknown) {
         rentAmount: input.rentAmount,
         depositAmount: input.depositAmount,
         rentDueDay: input.rentDueDay,
+        ...occupancy,
         tenancies: {
-          create: input.tenantUserIds.map((userId, i) => ({ userId, isPrimary: i === 0 })),
+          create: tenantUserIds.map((userId, i) => ({ userId, isPrimary: i === 0 })),
         },
       },
       include: { tenancies: { select: { userId: true, isPrimary: true } } },
@@ -206,6 +293,50 @@ export async function setLeaseStatus(session: SessionContext, leaseId: string, r
       type: "lease_status_changed",
       title: LEASE_STATUS_TITLES[status],
       body: `${lease.unit.property.name} · ${lease.unit.label} — ${formatNotificationDate(lease.startDate)} – ${formatNotificationDate(lease.endDate)}`,
+      deepLink: `/my-leases/${lease.id}`,
+    });
+    return updated;
+  });
+}
+
+// ── Change occupancy terms ───────────────────────────────────────────────────
+// People move in and out mid-lease, so the terms stay editable while the lease
+// is draft or active (same window as lease fees). The next invoice bills the
+// new count; issued invoices are untouched. Tenants are told in the same
+// transaction as the write.
+
+const OCCUPANCY_EDITABLE: readonly LeaseStatus[] = ["draft", "active"];
+
+export async function updateLeaseOccupancy(session: SessionContext, leaseId: string, raw: unknown) {
+  const occupancy = occupancySchema.parse(raw);
+
+  const lease = await db.lease.findUnique({
+    where: { id: leaseId },
+    include: {
+      unit: { select: { label: true, property: { select: { name: true } } } },
+      _count: { select: { tenancies: true } },
+    },
+  });
+  // Assert ownership AFTER findUnique — the load-bearing multi-tenant check.
+  if (!lease || lease.organizationId !== session.organizationId) {
+    throw new NotFoundError("Lease not found");
+  }
+  if (!OCCUPANCY_EDITABLE.includes(lease.status)) {
+    throw new ConflictError(`Occupancy can't be changed on a ${lease.status} lease`);
+  }
+  assertCoversTenants(occupancy.occupantCount, lease._count.tenancies);
+
+  const { extra, amount } = extraOccupantCharge(occupancy);
+
+  return db.$transaction(async (tx) => {
+    const updated = await tx.lease.update({ where: { id: lease.id }, data: occupancy });
+    await notifyLeaseTenants(tx, lease.id, {
+      type: "lease_status_changed", // the tenant inbox labels this "Lease update"
+      title: "Your lease's occupancy terms changed",
+      body:
+        `${lease.unit.property.name} · ${lease.unit.label} — ${occupancy.occupantCount} occupant(s), ` +
+        `${occupancy.standardOccupants} included in the rent` +
+        (extra > 0 && amount > 0 ? `; extra-occupant charge ${formatMoney(amount)}/month.` : "."),
       deepLink: `/my-leases/${lease.id}`,
     });
     return updated;

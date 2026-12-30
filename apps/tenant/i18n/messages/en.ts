@@ -71,6 +71,10 @@ export type Messages = {
       term: string;
       rent: string;
       deposit: string;
+      occupants: string;
+      occupantsOfMax: string;
+      occupantsIncluded: string;
+      extraOccupants: string;
       dueDay: string;
       signed: string;
       notSigned: string;
@@ -146,7 +150,9 @@ export type Messages = {
         trash: string;
         parking: string;
         cleaning: string;
+        extra_occupant: string;
       };
+      extraOccupantsQty: string;
       paymentsTitle: string;
       noPayments: string;
       pDate: string;
@@ -317,6 +323,10 @@ const en: Messages = {
       term: "Term",
       rent: "Monthly rent",
       deposit: "Deposit",
+      occupants: "Occupants",
+      occupantsOfMax: "{count} of {max} maximum",
+      occupantsIncluded: "{count} included in rent · {price} per extra occupant each month",
+      extraOccupants: "Extra occupants ({count})",
       dueDay: "Rent due on day {day} of each month",
       signed: "Signed {date}",
       notSigned: "Not signed yet",
@@ -402,7 +412,9 @@ const en: Messages = {
         trash: "Trash collection",
         parking: "Parking",
         cleaning: "Cleaning",
+        extra_occupant: "Extra occupants",
       },
+      extraOccupantsQty: "{count} extra occupant(s)",
       paymentsTitle: "Payments",
       noPayments: "No payments recorded yet.",
       pDate: "Date",

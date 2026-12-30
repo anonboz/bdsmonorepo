@@ -14,6 +14,7 @@ import { buttonVariants, Card, CardContent, CardHeader, CardTitle } from "@repo/
 import { FeesManager } from "../../_components/fees-manager";
 import { StatusSelect } from "../../_components/status-select";
 import { InspectionManager } from "./inspection-manager";
+import { OccupancyEditor } from "./occupancy-editor";
 
 export const dynamic = "force-dynamic";
 
@@ -173,6 +174,18 @@ export default async function LeaseDetailPage({ params }: { params: Promise<{ id
           </CardContent>
         </Card>
       </div>
+
+      <OccupancyEditor
+        leaseId={lease.id}
+        initial={{
+          occupantCount: lease.occupantCount,
+          standardOccupants: lease.standardOccupants,
+          maxOccupants: lease.maxOccupants,
+          extraOccupantFee: lease.extraOccupantFee,
+        }}
+        tenantCount={lease.tenancies.length}
+        canEdit={canEditFees}
+      />
 
       <FeesManager
         title="Monthly fees"

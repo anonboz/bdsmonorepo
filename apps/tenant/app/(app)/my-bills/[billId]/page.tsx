@@ -115,7 +115,9 @@ export default async function BillDetailPage({ params }: { params: Promise<{ bil
                     {li.quantity != null && li.unit ? (
                       <div className="space-y-1">
                         <div>
-                          {li.quantity} {li.unit}
+                          {li.kind === "extra_occupant"
+                            ? t("extraOccupantsQty", { count: li.quantity })
+                            : `${li.quantity} ${li.unit}`}
                         </div>
                         {li.reading && (
                           <div className="flex items-center gap-2 text-xs">

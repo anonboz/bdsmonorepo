@@ -39,6 +39,11 @@ const KIND_LABEL: Record<string, string> = {
   water: "Water",
   electricity: "Electricity",
   other: "Other",
+  internet: "Internet",
+  trash: "Trash collection",
+  parking: "Parking",
+  cleaning: "Cleaning",
+  extra_occupant: "Extra occupants",
 };
 
 function isoFromDate(date: string): string {

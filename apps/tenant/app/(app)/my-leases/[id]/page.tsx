@@ -7,7 +7,12 @@ import { Fragment } from "react";
 import { getLocale, getTranslations } from "@/i18n/server";
 import { getSession } from "@/lib/session";
 import { getMyLease } from "@/services/lease.service";
-import { formatMoney, INSPECTION_TYPES, type InspectionKind } from "@repo/shared";
+import {
+  extraOccupantCharge,
+  formatMoney,
+  INSPECTION_TYPES,
+  type InspectionKind,
+} from "@repo/shared";
 import {
   buttonVariants,
   Card,
@@ -54,6 +59,7 @@ export default async function MyLeaseDetailPage({ params }: { params: Promise<{ 
   const t = await getTranslations("leases");
   const tb = await getTranslations("bills");
   const locale = await getLocale();
+  const extraOccupants = extraOccupantCharge(lease);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-6 py-10">
@@ -97,6 +103,21 @@ export default async function MyLeaseDetailPage({ params }: { params: Promise<{ 
             <dd>{formatMoney(lease.rentAmount, locale)}</dd>
             <dt className="text-muted-foreground">{t("detail.deposit")}</dt>
             <dd>{formatMoney(lease.depositAmount, locale)}</dd>
+            <dt className="text-muted-foreground">{t("detail.occupants")}</dt>
+            <dd>
+              {lease.maxOccupants != null
+                ? t("detail.occupantsOfMax", {
+                    count: lease.occupantCount,
+                    max: lease.maxOccupants,
+                  })
+                : lease.occupantCount}
+              <span className="block text-xs text-muted-foreground">
+                {t("detail.occupantsIncluded", {
+                  count: lease.standardOccupants,
+                  price: formatMoney(lease.extraOccupantFee, locale),
+                })}
+              </span>
+            </dd>
             <dt className="text-muted-foreground">{t("detail.signed")}</dt>
             <dd>
               {lease.signedAt
@@ -128,10 +149,20 @@ export default async function MyLeaseDetailPage({ params }: { params: Promise<{ 
                 <dd className="text-right">{formatMoney(fee.amount, locale)}</dd>
               </Fragment>
             ))}
+            {extraOccupants.amount > 0 && (
+              <>
+                <dt className="text-muted-foreground">
+                  {t("detail.extraOccupants", { count: extraOccupants.extra })}
+                </dt>
+                <dd className="text-right">{formatMoney(extraOccupants.amount, locale)}</dd>
+              </>
+            )}
             <dt className="border-t pt-2 font-medium">{t("detail.fixedTotal")}</dt>
             <dd className="border-t pt-2 text-right font-medium">
               {formatMoney(
-                lease.rentAmount + lease.fees.reduce((sum, f) => sum + f.amount, 0),
+                lease.rentAmount +
+                  lease.fees.reduce((sum, f) => sum + f.amount, 0) +
+                  extraOccupants.amount,
                 locale,
               )}
             </dd>

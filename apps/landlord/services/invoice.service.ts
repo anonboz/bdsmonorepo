@@ -7,7 +7,13 @@
 
 import { db } from "@repo/db";
 import type { InvoiceStatus } from "@repo/db";
-import { ConflictError, type FeeKindKey, formatMoney, NotFoundError } from "@repo/shared";
+import {
+  ConflictError,
+  extraOccupantCharge,
+  type FeeKindKey,
+  formatMoney,
+  NotFoundError,
+} from "@repo/shared";
 import { z } from "zod";
 
 import type { SessionContext } from "@/lib/session";
@@ -25,7 +31,7 @@ const generateSchema = z.object({
 });
 
 type LineItemInput = {
-  kind: "rent" | "water" | "electricity" | FeeKindKey;
+  kind: "rent" | "water" | "electricity" | "extra_occupant" | FeeKindKey;
   description: string | null; // fee lines: the landlord's label, or null (apps label by kind)
   quantity?: number;
   unit?: string;
@@ -47,6 +53,9 @@ export async function generateInvoice(session: SessionContext, raw: unknown) {
       unitId: true,
       organizationId: true,
       rentAmount: true,
+      occupantCount: true,
+      standardOccupants: true,
+      extraOccupantFee: true,
       unit: { select: { label: true, property: { select: { name: true } } } },
       fees: { orderBy: { createdAt: "asc" }, select: { kind: true, label: true, amount: true } },
     },
@@ -113,6 +122,17 @@ export async function generateInvoice(session: SessionContext, raw: unknown) {
       kind: fee.kind,
       description: fee.label,
       amount: fee.amount,
+    });
+  }
+  // Occupants beyond the number the rent covers, at the lease's per-person fee.
+  const extraOccupants = extraOccupantCharge(lease);
+  if (extraOccupants.amount > 0) {
+    lineItems.push({
+      kind: "extra_occupant",
+      description: null, // apps label by kind
+      quantity: extraOccupants.extra,
+      unit: "person",
+      amount: extraOccupants.amount,
     });
   }
   // Tracks which MeterReading (if any) backs each metered line item, so it can

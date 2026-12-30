@@ -91,6 +91,24 @@ export async function getProperty(session: SessionContext, propertyId: string) {
   return property;
 }
 
+// ── Units a lease can be created on (every non-offline unit in the org) ──────
+
+export async function listLeasableUnits(session: SessionContext) {
+  return db.unit.findMany({
+    where: {
+      status: { not: "offline" },
+      property: { organizationId: session.organizationId }, // tenant scope
+    },
+    orderBy: [{ property: { name: "asc" } }, { label: "asc" }],
+    select: {
+      id: true,
+      label: true,
+      rentAmount: true,
+      property: { select: { name: true } },
+    },
+  });
+}
+
 // ── Create unit (under an org-owned property) ────────────────────────────────
 
 const createUnitSchema = z.object({

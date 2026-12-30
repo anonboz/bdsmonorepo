@@ -3,8 +3,11 @@ import Link from "next/link";
 
 import { getSession } from "@/lib/session";
 import { listLeases } from "@/services/lease.service";
+import { listLeasableUnits } from "@/services/property.service";
 import { formatMoney } from "@repo/shared";
 import { Card, CardContent } from "@repo/ui";
+
+import { LeaseCreateForm, type UnitOption } from "./lease-create-form";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +21,15 @@ const STATUS_STYLES: Record<string, string> = {
 
 export default async function LeasesPage() {
   const session = await getSession();
-  const { rows, total } = await listLeases(session, {});
+  const [{ rows, total }, units] = await Promise.all([
+    listLeases(session, {}),
+    listLeasableUnits(session),
+  ]);
+  const unitOptions: UnitOption[] = units.map((u) => ({
+    id: u.id,
+    label: `${u.property.name} · ${u.label}`,
+    rentAmount: u.rentAmount,
+  }));
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-6 py-10">
@@ -27,10 +38,17 @@ export default async function LeasesPage() {
         <p className="text-muted-foreground">{total} lease(s) in this organization.</p>
       </header>
 
+      <LeaseCreateForm units={unitOptions} />
+      {unitOptions.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          Add a unit to a property before creating a lease.
+        </p>
+      )}
+
       {rows.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-muted-foreground">
-            No leases yet. Create one from a unit to get started.
+            No leases yet. Create one with “New lease” to get started.
           </CardContent>
         </Card>
       ) : (

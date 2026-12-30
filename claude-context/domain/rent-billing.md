@@ -30,7 +30,11 @@ An owner's `OrgUtilityRate.pricePerUnit` must fall within the admin-managed
 
 ## A new `InvoiceLineKind` needs a tenant label
 
-`InvoiceLineKind` = `rent | water | electricity | other`. The tenant renders line
+`InvoiceLineKind` = `rent | water | electricity | other | internet | trash |
+parking | cleaning | extra_occupant`. `extra_occupant` is the lease's
+extra-occupant charge (`quantity` = people beyond the included number, `unit` =
+`"person"`, `amount` = `quantity × Lease.extraOccupantFee`; see
+`claude-context/domain/leasing.md`). The tenant renders line
 labels via `t(\`lineKinds.${kind}\`)` (`tenant.bills.detail.lineKinds.*`). Any new
 enum value must get a catalog label in every tenant message file
 (`en.ts`, `vi.ts`, `zh.ts`) or it renders the raw key path at runtime. Landlord/admin
